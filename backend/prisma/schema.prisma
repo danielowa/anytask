@@ -1,0 +1,225 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum TaskStatus {
+  open
+  assigned
+  in_progress
+  in_review
+  completed
+  cancelled
+}
+
+enum TaskType {
+  online
+  in_person
+}
+
+enum TaskCategory {
+  coding
+  design
+  writing
+  delivery
+  cleaning
+  moving
+  errands
+  tutoring
+  repair
+  other
+}
+
+enum BidStatus {
+  pending
+  accepted
+  rejected
+  withdrawn
+}
+
+enum PaymentStatus {
+  pending
+  held
+  released
+  refunded
+}
+
+enum NotificationType {
+  bid_received
+  bid_accepted
+  message
+  task_completed
+  payment
+  review
+}
+
+model User {
+  id            String   @id @default(uuid())
+  email         String   @unique
+  passwordHash  String   @map("password_hash")
+  fullName      String   @map("full_name") @db.VarChar(100)
+  avatarUrl     String?  @map("avatar_url") @db.VarChar(500)
+  bio           String?
+  phone         String?  @db.VarChar(20)
+  ratingAvg     Decimal  @default(0) @map("rating_avg") @db.Decimal(3, 2)
+  ratingCount   Int      @default(0) @map("rating_count")
+  isVerified    Boolean  @default(false) @map("is_verified")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  postedTasks     Task[]         @relation("TaskPoster")
+  assignedTasks   Task[]         @relation("TaskExecutor")
+  bids            Bid[]
+  sentMessages    Message[]      @relation("MessageSender")
+  receivedMessages Message[]     @relation("MessageReceiver")
+  paymentsMade    Payment[]      @relation("PaymentPayer")
+  paymentsReceived Payment[]     @relation("PaymentPayee")
+  reviewsGiven    Review[]       @relation("ReviewReviewer")
+  reviewsReceived Review[]       @relation("ReviewReviewee")
+  notifications   Notification[]
+  refreshTokens   RefreshToken[]
+
+  @@map("users")
+}
+
+model Task {
+  id              String       @id @default(uuid())
+  posterId        String       @map("poster_id")
+  executorId      String?      @map("executor_id")
+  title           String       @db.VarChar(200)
+  description     String
+  category        TaskCategory
+  type            TaskType
+  status          TaskStatus   @default(open)
+  budgetMin       Decimal      @map("budget_min") @db.Decimal(10, 2)
+  budgetMax       Decimal      @map("budget_max") @db.Decimal(10, 2)
+  finalPrice      Decimal?     @map("final_price") @db.Decimal(10, 2)
+  locationLat     Decimal?     @map("location_lat") @db.Decimal(10, 8)
+  locationLng     Decimal?     @map("location_lng") @db.Decimal(11, 8)
+  locationAddress String?      @map("location_address") @db.VarChar(500)
+  deadline        DateTime?
+  createdAt       DateTime     @default(now()) @map("created_at")
+  updatedAt       DateTime     @updatedAt @map("updated_at")
+
+  poster   User  @relation("TaskPoster", fields: [posterId], references: [id])
+  executor User? @relation("TaskExecutor", fields: [executorId], references: [id])
+
+  bids     Bid[]
+  messages Message[]
+  payment  Payment?
+  reviews  Review[]
+
+  @@index([status])
+  @@index([category])
+  @@index([posterId])
+  @@index([executorId])
+  @@index([createdAt])
+  @@map("tasks")
+}
+
+model Bid {
+  id        String    @id @default(uuid())
+  taskId    String    @map("task_id")
+  bidderId  String    @map("bidder_id")
+  amount    Decimal   @db.Decimal(10, 2)
+  message   String
+  status    BidStatus @default(pending)
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  task   Task @relation(fields: [taskId], references: [id])
+  bidder User @relation(fields: [bidderId], references: [id])
+
+  @@unique([taskId, bidderId])
+  @@index([taskId])
+  @@index([bidderId])
+  @@map("bids")
+}
+
+model Message {
+  id         String   @id @default(uuid())
+  taskId     String   @map("task_id")
+  senderId   String   @map("sender_id")
+  receiverId String   @map("receiver_id")
+  content    String
+  isRead     Boolean  @default(false) @map("is_read")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  task     Task @relation(fields: [taskId], references: [id])
+  sender   User @relation("MessageSender", fields: [senderId], references: [id])
+  receiver User @relation("MessageReceiver", fields: [receiverId], references: [id])
+
+  @@index([taskId, createdAt])
+  @@index([receiverId, isRead])
+  @@map("messages")
+}
+
+model Payment {
+  id              String        @id @default(uuid())
+  taskId          String        @unique @map("task_id")
+  payerId         String        @map("payer_id")
+  payeeId         String        @map("payee_id")
+  amount          Decimal       @db.Decimal(10, 2)
+  platformFee     Decimal       @map("platform_fee") @db.Decimal(10, 2)
+  status          PaymentStatus @default(pending)
+  stripePaymentId String?       @map("stripe_payment_id") @db.VarChar(255)
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  task  Task @relation(fields: [taskId], references: [id])
+  payer User @relation("PaymentPayer", fields: [payerId], references: [id])
+  payee User @relation("PaymentPayee", fields: [payeeId], references: [id])
+
+  @@map("payments")
+}
+
+model Review {
+  id         String   @id @default(uuid())
+  taskId     String   @map("task_id")
+  reviewerId String   @map("reviewer_id")
+  revieweeId String   @map("reviewee_id")
+  rating     Int
+  comment    String?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  task     Task @relation(fields: [taskId], references: [id])
+  reviewer User @relation("ReviewReviewer", fields: [reviewerId], references: [id])
+  reviewee User @relation("ReviewReviewee", fields: [revieweeId], references: [id])
+
+  @@unique([taskId, reviewerId])
+  @@map("reviews")
+}
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String           @map("user_id")
+  type      NotificationType
+  title     String           @db.VarChar(200)
+  body      String
+  data      Json?
+  isRead    Boolean          @default(false) @map("is_read")
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, isRead])
+  @@index([userId, createdAt])
+  @@map("notifications")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  token     String   @unique
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
